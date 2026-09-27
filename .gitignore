@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+FlowExports/
+*.mp4
+*.png
+.DS_Store
+.flow-chrome/
+.google-flow-mcp/
