@@ -120,16 +120,30 @@ export class FlowUi {
     await this.menuOpen().waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {});
   }
 
-  /** Tag the smallest visible element whose normalised text matches `source` and click it. */
+  /**
+   * Tag the smallest visible element whose normalised text matches `source` and click it.
+   * Matches covered by another element (e.g. the "360p" badge under a video thumbnail in
+   * the project grid) are skipped, since a click there would land on the cover instead.
+   */
   private async clickText(source: string, what: string, required = true): Promise<boolean> {
     const found = await this.page.evaluate((src) => {
       const re = new RegExp(src);
       const txt = (e: Element) => ((e as HTMLElement).innerText || '').trim().replace(/\s+/g, ' ');
       const vis = (e: Element) => !!((e as HTMLElement).offsetParent && e.getBoundingClientRect().width > 0);
+      const onScreen = (e: Element) => {
+        const r = e.getBoundingClientRect();
+        return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+      };
+      const reachable = (e: Element) => {
+        const r = e.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!hit && e.contains(hit);
+      };
       document.querySelectorAll('[data-flowmcp-click]').forEach((e) => e.removeAttribute('data-flowmcp-click'));
       const el = [...document.querySelectorAll('button, [role=radio], [role=tab], [role=option], [role=menuitem], mat-option, li, div, span')]
-        .filter((e) => vis(e) && re.test(txt(e)))
-        .sort((a, b) => txt(a).length - txt(b).length || a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0];
+        .filter((e) => vis(e) && re.test(txt(e)) && (!onScreen(e) || reachable(e)))
+        .sort((a, b) => Number(!onScreen(a)) - Number(!onScreen(b))
+          || txt(a).length - txt(b).length || a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0];
       if (el) el.setAttribute('data-flowmcp-click', '1');
       return !!el;
     }, source);
