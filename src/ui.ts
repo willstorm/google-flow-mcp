@@ -251,9 +251,13 @@ export class FlowUi {
       throw new UiError(`No ${kind} named "${name}" in this project's library.`);
     }
     await item.click();
-    await this.page.waitForFunction((el) => (el as Element).classList.contains('asset-item-active'), await item.elementHandle(), { timeout: 5_000 });
-    await this.page.getByText('Add to prompt', { exact: true }).click();
-    await this.page.waitForTimeout(800);
+    await this.page.waitForTimeout(600);
+    // Current Flow attaches on click; older Flow highlights the item and waits for "Add to prompt".
+    if ((await this.chipKinds()).length === before) {
+      const add = this.page.getByText('Add to prompt', { exact: true });
+      await add.waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {});
+      if (await add.isVisible().catch(() => false)) { await add.click(); await this.page.waitForTimeout(800); }
+    }
     const kinds = await this.chipKinds();
     if (kinds.length !== before + 1 || kinds[kinds.length - 1] !== kind) {
       throw new UiError(`Flow attached the wrong ingredient (expected ${kind} "${name}", prompt now has: ${kinds.join(', ') || 'nothing'}).`);

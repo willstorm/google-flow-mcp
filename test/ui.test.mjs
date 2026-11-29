@@ -63,6 +63,46 @@ test('duration outside the slider range fails clearly', async () => {
   }
 });
 
+// A composer whose asset picker either adds on click (current Flow) or needs "Add to prompt" (older Flow).
+const composer = (addsOnClick) => `
+<div id="composer">
+  <div contenteditable="true"></div><div id="chips"></div>
+  <button aria-label="Add ingredients to the prompt box" onclick="document.getElementById('picker').style.display = 'block'">+</button>
+  <button aria-label="Start generation">go</button>
+</div>
+<div id="picker" style="display:none">
+  <div class="asset-item-container"><button role="option" onclick="pick(this)">Lívia Character</button></div>
+  <button id="add" style="display:none" onclick="attach()">Add to prompt</button>
+</div>
+<script>
+  const attach = () => {
+    document.getElementById('chips').innerHTML += '<flow-ingredient-chip><flow-character-ingredient-chip></flow-character-ingredient-chip></flow-ingredient-chip>';
+    document.getElementById('picker').style.display = 'none';
+  };
+  function pick(el) {
+    if (${addsOnClick}) { el.remove(); attach(); return; }
+    el.classList.add('asset-item-active');
+    document.getElementById('add').style.display = 'block';
+  }
+</script>
+`;
+
+for (const addsOnClick of [true, false]) {
+  test(`character ingredient attaches when the picker ${addsOnClick ? 'adds on click' : 'needs "Add to prompt"'}`, async () => {
+    const browser = await chromium.launch({ channel: process.env.FLOW_BROWSER_CHANNEL || 'chrome', headless: true });
+    try {
+      const tab = await browser.newPage();
+      tab.setDefaultTimeout(3_000);
+      await tab.setContent(composer(addsOnClick));
+      const ui = new FlowUi(tab);
+      await ui.addIngredient('Lívia', 'character');
+      assert.deepEqual(await ui.chipKinds(), ['character']);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
 test('settings click fails clearly when the only match is covered', async () => {
   const browser = await chromium.launch({ channel: process.env.FLOW_BROWSER_CHANNEL || 'chrome', headless: true });
   try {
