@@ -160,23 +160,36 @@ export class FlowUi {
   async setDuration(seconds: number, model?: string) {
     const what = `${seconds}s duration for ${model ?? 'this model'}`;
     if (await this.clickText(`^${seconds}s$`, what, false)) return;
-    const slider = this.page.locator('input[type=range]:visible').first();
-    if (!(await slider.count())) throw new UiError(`Flow setting not available: ${what}`);
-    const length = () => this.page.evaluate(() => {
+    const slider = this.page.locator('input[type=range]').first();
+    if (!(await slider.count())) throw new UiError(`Flow setting not available: ${what} (no duration buttons or Length slider in the menu)`);
+    const state = () => this.page.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>('input[type=range]');
       const label = [...document.querySelectorAll<HTMLElement>('span, div, label')]
         .find((e) => e.offsetParent && /^\d+\s*Sec$/i.test((e.innerText || '').trim()));
-      return label ? parseInt(label.innerText, 10) : undefined;
+      return {
+        length: label ? parseInt(label.innerText, 10) : undefined,
+        value: input ? Number(input.value) : undefined, min: input?.min, max: input?.max, step: input?.step,
+        valueText: input?.getAttribute('aria-valuetext') ?? undefined,
+      };
     });
+    const now = async () => { const s = await state(); return s.length ?? s.value; };
+    const settle = async (previous: number | undefined) => {
+      for (let i = 0; i < 10; i++) { await this.page.waitForTimeout(80); const v = await now(); if (v !== previous) return v; }
+      return previous;
+    };
+    // Keyboard first (trusted input, like a person); then set the value directly if keys are ignored.
     await slider.focus();
     for (let i = 0; i < 30; i++) {
-      const now = await length();
-      if (now === undefined) break;
-      if (now === seconds) return;
-      await this.page.keyboard.press(now < seconds ? 'ArrowRight' : 'ArrowLeft');
-      await this.page.waitForTimeout(100);
-      if ((await length()) === now) break; // reached the end of the slider
+      const current = await now();
+      if (current === seconds) return;
+      if (current === undefined) break;
+      await this.page.keyboard.press(current < seconds ? 'ArrowRight' : 'ArrowLeft');
+      if ((await settle(current)) === current) break; // keys ignored, or end of the slider
     }
-    throw new UiError(`Flow setting not available: ${what}`);
+    await slider.fill(String(seconds)).catch(() => {});
+    if ((await settle(undefined)) === seconds && (await now()) === seconds) return;
+    const s = await state();
+    throw new UiError(`Flow setting not available: ${what} (Length slider: label ${s.length ?? '?'} Sec, value ${s.value ?? '?'}, min ${s.min ?? '?'}, max ${s.max ?? '?'}, step ${s.step ?? '?'}${s.valueText ? `, "${s.valueText}"` : ''})`);
   }
 
   async readQuote(): Promise<number | undefined> {

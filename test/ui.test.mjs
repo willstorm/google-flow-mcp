@@ -51,13 +51,26 @@ for (const [want, setting] of [[8, '8 Sec'], [3, '3 Sec'], [15, '15 Sec']]) {
   });
 }
 
+test('duration falls back to setting the slider value when arrow keys are ignored', async () => {
+  const browser = await chromium.launch({ channel: process.env.FLOW_BROWSER_CHANNEL || 'chrome', headless: true });
+  try {
+    const tab = await browser.newPage();
+    tab.setDefaultTimeout(3_000);
+    await tab.setContent(lengthMenu.replace('<input ', '<input onkeydown="event.preventDefault()" '));
+    await new FlowUi(tab).setDuration(12, 'Omni 1.2 Flash');
+    assert.equal(await tab.textContent('#label'), '12 Sec');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('duration outside the slider range fails clearly', async () => {
   const browser = await chromium.launch({ channel: process.env.FLOW_BROWSER_CHANNEL || 'chrome', headless: true });
   try {
     const tab = await browser.newPage();
     tab.setDefaultTimeout(3_000);
     await tab.setContent(lengthMenu);
-    await assert.rejects(new FlowUi(tab).setDuration(20, 'Omni 1.2 Flash'), /Flow setting not available: 20s duration for Omni 1.2 Flash/);
+    await assert.rejects(new FlowUi(tab).setDuration(20, 'Omni 1.2 Flash'), /Flow setting not available: 20s duration for Omni 1.2 Flash \(Length slider: label 15 Sec, value 15, min 3, max 15/);
   } finally {
     await browser.close();
   }
