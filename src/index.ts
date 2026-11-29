@@ -130,7 +130,7 @@ server.registerTool('flow_generate_video', {
   title: 'Generate video',
   description:
     'Generate video clips through Flow\'s composer. character_ids / image_ids become ingredients (characters stay consistent). ' +
-    'Choose a model by model_key or by family + duration_sec + resolution (Omni supports 360p/720p and 4-10s). ' +
+    'Choose a model by model_key or by family + duration_sec + resolution (Omni supports 360p/720p; Omni 1.2 Flash 3-15s, Omni 1.1 Flash 4-10s; the newest version is used unless a version is named). ' +
     'SPENDS CREDITS: Flow\'s own quote is checked against max_credits first; dry_run=true returns the quote only.',
   inputSchema: {
     project_id: projectId, prompt: z.string(),
@@ -138,7 +138,7 @@ server.registerTool('flow_generate_video', {
     image_ids: z.array(z.string()).optional().describe('Reference image media ids.'),
     model_key: z.string().optional().describe('Exact key from flow_list_models.'),
     family: z.string().optional().describe('"omni" (default), "Veo 3.1 - Lite", "Veo 3.1 - Fast", "Veo 3.1 - Quality".'),
-    duration_sec: z.number().int().optional().describe('Omni: 4, 6, 8 or 10 (default 4).'),
+    duration_sec: z.number().int().optional().describe('Omni 1.2 Flash: 3 to 15; Omni 1.1 Flash: 4, 6, 8 or 10 (default 4).'),
     resolution: z.enum(['360p', '720p']).optional().describe('Omni only. 360p is the cheapest draft (default).'),
     aspect: videoAspect.default('9:16'),
     count: z.number().int().min(1).max(4).default(1),

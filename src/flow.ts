@@ -19,6 +19,40 @@ function describeError(e: unknown): string {
   return `Flow error ${s}`;
 }
 
+export interface ModelRequest { modelKey?: string; family?: string; mode: string; durationSec?: number; resolution?: P.Resolution }
+
+/** "Omni 1.2 Flash" -> [1, 2]; families without a version sort last. */
+const familyVersion = (family: string) => (family.match(/\d+(?:\.\d+)*/)?.[0] ?? '0').split('.').map(Number);
+
+const compareVersions = (a: number[], b: number[]) => {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) - (b[i] ?? 0);
+  return 0;
+};
+
+/**
+ * Pick a concrete model (duration and resolution are baked into Flow's model keys).
+ * Within a family the newest version wins (e.g. Omni 1.2 Flash over 1.1), then the cheapest.
+ */
+export function chooseModel(all: P.ModelInfo[], opts: ModelRequest): P.ModelInfo {
+  if (opts.modelKey) {
+    const m = all.find((x) => x.key === opts.modelKey);
+    if (!m) throw new FlowError(`Unknown model key "${opts.modelKey}". Use flow_list_models.`);
+    return m;
+  }
+  const models = all.filter((m) => !/low_priority|relaxed|ultra/.test(m.key));
+  const fam = (opts.family ?? 'omni').toLowerCase().replace(/\s+/g, ' ');
+  const candidates = models.filter((m) =>
+    m.mode === opts.mode &&
+    (m.family.toLowerCase().includes(fam) || (m.familyKey ?? '').toLowerCase() === fam.replace(/[ .-]+/g, '_')) &&
+    (!opts.durationSec || m.durationSec === undefined || m.durationSec === opts.durationSec) &&
+    (!opts.resolution || m.resolution === undefined || m.resolution === opts.resolution));
+  if (!candidates.length) {
+    const avail = models.filter((m) => m.mode === opts.mode).map((m) => `${m.key} (${m.family}, ${m.durationSec ?? '?'}s, ${m.resolution ?? '?'}, ${m.credits ?? '?'} cr)`);
+    throw new FlowError(`No ${opts.mode} model for family="${opts.family ?? 'omni'}"${opts.durationSec ? `, ${opts.durationSec}s` : ''}${opts.resolution ? `, ${opts.resolution}` : ''}. Available: ${avail.join('; ')}`);
+  }
+  return candidates.sort((a, b) => compareVersions(familyVersion(b.family), familyVersion(a.family)) || (a.credits ?? 999) - (b.credits ?? 999))[0];
+}
+
 export class FlowClient {
   private modelCache?: { at: number; models: P.ModelInfo[] };
   private uiQueue: Promise<unknown> = Promise.resolve();
@@ -72,24 +106,8 @@ export class FlowClient {
   }
 
   /** Pick a concrete model (duration and resolution are baked into Flow's model keys). */
-  async resolveVideoModel(opts: { modelKey?: string; family?: string; mode: string; durationSec?: number; resolution?: P.Resolution }): Promise<P.ModelInfo> {
-    const models = (await this.models()).filter((m) => !/low_priority|relaxed|ultra/.test(m.key));
-    if (opts.modelKey) {
-      const m = (await this.models()).find((x) => x.key === opts.modelKey);
-      if (!m) throw new FlowError(`Unknown model key "${opts.modelKey}". Use flow_list_models.`);
-      return m;
-    }
-    const fam = (opts.family ?? 'omni').toLowerCase().replace(/\s+/g, ' ');
-    const candidates = models.filter((m) =>
-      m.mode === opts.mode &&
-      (m.family.toLowerCase().includes(fam) || (m.familyKey ?? '').toLowerCase() === fam.replace(/[ .-]+/g, '_')) &&
-      (!opts.durationSec || m.durationSec === undefined || m.durationSec === opts.durationSec) &&
-      (!opts.resolution || m.resolution === undefined || m.resolution === opts.resolution));
-    if (!candidates.length) {
-      const avail = models.filter((m) => m.mode === opts.mode).map((m) => `${m.key} (${m.family}, ${m.durationSec ?? '?'}s, ${m.resolution ?? '?'}, ${m.credits ?? '?'} cr)`);
-      throw new FlowError(`No ${opts.mode} model for family="${opts.family ?? 'omni'}"${opts.durationSec ? `, ${opts.durationSec}s` : ''}${opts.resolution ? `, ${opts.resolution}` : ''}. Available: ${avail.join('; ')}`);
-    }
-    return candidates.sort((a, b) => (a.credits ?? 999) - (b.credits ?? 999))[0];
+  async resolveVideoModel(opts: ModelRequest): Promise<P.ModelInfo> {
+    return chooseModel(await this.models(), opts);
   }
 
   // -------------------------------------------------------------- projects

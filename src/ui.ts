@@ -153,6 +153,32 @@ export class FlowUi {
     return true;
   }
 
+  /**
+   * Older models offer duration buttons ("4s", "6s"); Omni 1.2 Flash has a "Length" slider
+   * labelled "8 Sec". The slider is moved with arrow keys, like a person would.
+   */
+  async setDuration(seconds: number, model?: string) {
+    const what = `${seconds}s duration for ${model ?? 'this model'}`;
+    if (await this.clickText(`^${seconds}s$`, what, false)) return;
+    const slider = this.page.locator('input[type=range]:visible').first();
+    if (!(await slider.count())) throw new UiError(`Flow setting not available: ${what}`);
+    const length = () => this.page.evaluate(() => {
+      const label = [...document.querySelectorAll<HTMLElement>('span, div, label')]
+        .find((e) => e.offsetParent && /^\d+\s*Sec$/i.test((e.innerText || '').trim()));
+      return label ? parseInt(label.innerText, 10) : undefined;
+    });
+    await slider.focus();
+    for (let i = 0; i < 30; i++) {
+      const now = await length();
+      if (now === undefined) break;
+      if (now === seconds) return;
+      await this.page.keyboard.press(now < seconds ? 'ArrowRight' : 'ArrowLeft');
+      await this.page.waitForTimeout(100);
+      if ((await length()) === now) break; // reached the end of the slider
+    }
+    throw new UiError(`Flow setting not available: ${what}`);
+  }
+
   async readQuote(): Promise<number | undefined> {
     const t = await this.menuOpen().textContent().catch(() => null);
     const m = t?.match(/Generating will use (\d+)/);
@@ -195,7 +221,7 @@ export class FlowUi {
       }
     }
     if (s.resolution) await this.clickText(`^${esc(s.resolution)}$`, `resolution ${s.resolution} for ${s.model ?? 'this model'}`);
-    if (s.durationSec) await this.clickText(`^${s.durationSec}s$`, `${s.durationSec}s duration for ${s.model ?? 'this model'}`);
+    if (s.durationSec) await this.setDuration(s.durationSec, s.model);
     if (s.count) await this.clickText(`^x${s.count}$`, `count x${s.count}`);
     await this.page.waitForTimeout(500);
     const quote = await this.readQuote();
